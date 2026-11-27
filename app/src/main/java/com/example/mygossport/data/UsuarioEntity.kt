@@ -10,6 +10,8 @@ data class UsuarioEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
 
+    val idXano: Int = 0,
+
     val nombre: String,
 
     val correo: String,

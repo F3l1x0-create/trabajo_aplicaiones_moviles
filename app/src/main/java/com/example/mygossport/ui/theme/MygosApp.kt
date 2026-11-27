@@ -1,3 +1,4 @@
+
 package com.example.mygossport.ui
 
 import android.content.Context
@@ -5,11 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.example.mygossport.data.EventoEntity
 import com.example.mygossport.model.MensajeChat
@@ -45,9 +46,9 @@ fun MygosApp(
 
     var usuariosConInteres by remember {
         mutableStateOf(
-            preferencias.getStringSet("matches", emptySet())!!
-                .mapNotNull { it.toIntOrNull() }
-                .toSet()
+            preferencias.getStringSet("matches", emptySet())
+                ?.mapNotNull { it.toIntOrNull() }
+                ?.toSet() ?: emptySet()
         )
     }
 
@@ -80,11 +81,13 @@ fun MygosApp(
 
     val mensaje by usuarioViewModel.mensaje.collectAsState()
     val usuarioIngresado by usuarioViewModel.usuarioIngresado.collectAsState()
+    val usuarioIdXano by usuarioViewModel.usuarioIdXano.collectAsState()
     val eventos by eventoViewModel.eventos.collectAsState()
 
-    LaunchedEffect(usuarioIngresado) {
-        if (usuarioIngresado) {
+    LaunchedEffect(usuarioIngresado, usuarioIdXano) {
+        if (usuarioIngresado && usuarioIdXano > 0) {
             pantalla = "inicio"
+            eventoViewModel.sincronizarEventosXano(usuarioIdXano)
         }
     }
 
@@ -200,6 +203,7 @@ fun MygosApp(
                     pantalla = "matches"
                 },
                 onCerrarSesion = {
+                    usuarioViewModel.cerrarSesion()
                     pantalla = "login"
                     correo = ""
                     contrasena = ""
@@ -239,9 +243,17 @@ fun MygosApp(
                     onInteres = { usuario ->
                         guardarMatches(usuariosConInteres + usuario.id)
 
-                        if (usuario.interesadoEnMi) {
-                            mensajeValidacion =
-                                "¡Tienen un Match! Ahora puedes conversar con ${usuario.nombre}."
+                        val mensajeMatch = if (usuario.interesadoEnMi) {
+                            "¡Tienen un Match! Ahora puedes conversar con ${usuario.nombre}."
+                        } else {
+                            "Mostraste interés en ${usuario.nombre}."
+                        }
+
+                        usuarioViewModel.registrarInscripcionXano(
+                            usuarioIdXano = usuarioIdXano,
+                            eventoIdXano = evento.idXano
+                        ) { resultado ->
+                            mensajeValidacion = "$mensajeMatch $resultado"
                         }
                     }
                 )
@@ -291,23 +303,23 @@ fun MygosApp(
                 onVolver = {
                     pantalla = "eventos"
                 },
-                onGuardar = {
-                        nombreEvento,
-                        deporte,
-                        fecha,
-                        lugar,
-                        maximo ->
+                onGuardar = { nombreEvento,
+                              deporte,
+                              fecha,
+                              lugar,
+                              maximo ->
 
                     eventoViewModel.agregarEvento(
                         nombreEvento,
                         deporte,
                         fecha,
                         lugar,
-                        maximo
+                        maximo,
+                        usuarioIdXano
                     )
 
                     pantalla = "eventos"
-                    mensajeValidacion = "Actividad creada correctamente."
+                    mensajeValidacion = "Actividad enviada para su creación."
                 }
             )
         }
@@ -317,6 +329,7 @@ fun MygosApp(
                 onDismissRequest = {
                     mensajeValidacion = ""
                     usuarioViewModel.cerrarMensaje()
+                    eventoViewModel.cerrarMensajeApi()
                 },
                 title = {
                     Text("Mygos Sport")
@@ -329,6 +342,7 @@ fun MygosApp(
                         onClick = {
                             mensajeValidacion = ""
                             usuarioViewModel.cerrarMensaje()
+                            eventoViewModel.cerrarMensajeApi()
 
                             if (mensaje == "Registro exitoso.") {
                                 pantalla = "login"

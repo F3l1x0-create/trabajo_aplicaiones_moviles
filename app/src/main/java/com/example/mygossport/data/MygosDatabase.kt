@@ -9,7 +9,7 @@ import androidx.room.RoomDatabase
         EventoEntity::class,
         UsuarioEntity::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = false
 )
 abstract class MygosDatabase : RoomDatabase() {

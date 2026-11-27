@@ -20,4 +20,7 @@ interface EventoDao {
 
     @Query("SELECT COUNT(*) FROM eventos WHERE nombre = :nombre")
     suspend fun contarPorNombre(nombre: String): Int
+
+    @Query("UPDATE eventos SET idXano = :idXano WHERE nombre = :nombre")
+    suspend fun actualizarIdXano(nombre: String, idXano: Int)
 }
