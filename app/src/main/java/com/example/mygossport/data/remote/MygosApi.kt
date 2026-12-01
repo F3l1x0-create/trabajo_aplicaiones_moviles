@@ -1,4 +1,3 @@
-
 package com.example.mygossport.data.remote
 
 import com.google.gson.JsonElement
@@ -15,6 +14,11 @@ interface MygosApi {
     @POST("crear_usuario2")
     suspend fun crearUsuario(
         @Body usuario: CrearUsuarioRequest
+    ): Response<JsonElement>
+
+    @POST("login_usuario")
+    suspend fun loginUsuario(
+        @Body login: LoginRequest
     ): Response<JsonElement>
 
     @GET("obtener_eventos")

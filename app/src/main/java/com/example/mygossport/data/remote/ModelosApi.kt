@@ -1,4 +1,3 @@
-
 package com.example.mygossport.data.remote
 
 import com.google.gson.annotations.SerializedName
@@ -15,6 +14,11 @@ data class UsuarioApi(
 data class CrearUsuarioRequest(
     @SerializedName("nombre_")
     val nombre: String,
+    val correo: String,
+    val contrasena: String
+)
+
+data class LoginRequest(
     val correo: String,
     val contrasena: String
 )

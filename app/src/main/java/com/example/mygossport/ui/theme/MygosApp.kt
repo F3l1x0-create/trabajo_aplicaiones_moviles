@@ -1,4 +1,3 @@
-
 package com.example.mygossport.ui
 
 import android.content.Context
@@ -10,7 +9,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.example.mygossport.data.EventoEntity
 import com.example.mygossport.model.MensajeChat
@@ -18,6 +16,8 @@ import com.example.mygossport.model.UsuarioDemo
 import com.example.mygossport.model.usuariosDemo
 import com.example.mygossport.viewmodel.EventoViewModel
 import com.example.mygossport.viewmodel.UsuarioViewModel
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 
 @Composable
 fun MygosApp(
@@ -25,6 +25,7 @@ fun MygosApp(
     eventoViewModel: EventoViewModel
 ) {
     val contexto = LocalContext.current
+    val gson = remember { Gson() }
 
     val preferencias = remember {
         contexto.getSharedPreferences("mygos_chat", Context.MODE_PRIVATE)
@@ -57,24 +58,22 @@ fun MygosApp(
     var mensajes by remember {
         mutableStateOf(
             usuariosDemo.flatMap { usuario ->
-                val guardados =
-                    preferencias.getString("chat_${usuario.id}", "") ?: ""
-
-                guardados.split("\n")
-                    .filter { it.isNotBlank() }
-                    .mapNotNull { linea ->
-                        val partes = linea.split("|", limit = 2)
-
-                        if (partes.size == 2) {
-                            MensajeChat(
-                                usuario.id,
-                                partes[1],
-                                partes[0] == "yo"
-                            )
-                        } else {
-                            null
+                val guardado = preferencias.getString("chat_${usuario.id}", "") ?: ""
+                if (guardado.isBlank()) {
+                    emptyList()
+                } else {
+                    try {
+                        val tipo = object : TypeToken<List<List<String>>>() {}.type
+                        val lista: List<List<String>> = gson.fromJson(guardado, tipo)
+                        lista.mapNotNull { partes ->
+                            if (partes.size == 2) {
+                                MensajeChat(usuario.id, partes[1], partes[0] == "yo")
+                            } else null
                         }
+                    } catch (e: Exception) {
+                        emptyList()
                     }
+                }
             }
         )
     }
@@ -83,47 +82,45 @@ fun MygosApp(
     val usuarioIngresado by usuarioViewModel.usuarioIngresado.collectAsState()
     val usuarioIdXano by usuarioViewModel.usuarioIdXano.collectAsState()
     val eventos by eventoViewModel.eventos.collectAsState()
+    val mensajeApi by eventoViewModel.mensajeApi.collectAsState()
 
+    // Navegación: ya NO exige idXano > 0
     LaunchedEffect(usuarioIngresado, usuarioIdXano) {
-        if (usuarioIngresado && usuarioIdXano > 0) {
+        if (usuarioIngresado) {
             pantalla = "inicio"
-            eventoViewModel.sincronizarEventosXano(usuarioIdXano)
+            if (usuarioIdXano > 0) {
+                eventoViewModel.sincronizarEventosXano(usuarioIdXano)
+            }
         }
     }
 
     LaunchedEffect(mensaje) {
-        if (mensaje.isNotBlank()) {
-            mensajeValidacion = mensaje
-        }
+        if (mensaje.isNotBlank()) mensajeValidacion = mensaje
+    }
+
+    LaunchedEffect(mensajeApi) {
+        if (mensajeApi.isNotBlank()) mensajeValidacion = mensajeApi
     }
 
     fun guardarMatches(nuevos: Set<Int>) {
         usuariosConInteres = nuevos
-
         preferencias.edit()
-            .putStringSet(
-                "matches",
-                nuevos.map { it.toString() }.toSet()
-            )
+            .putStringSet("matches", nuevos.map { it.toString() }.toSet())
             .apply()
     }
 
-    fun guardarMensaje(
-        usuarioId: Int,
-        texto: String,
-        mio: Boolean
-    ) {
+    fun guardarMensaje(usuarioId: Int, texto: String, mio: Boolean) {
         val nuevo = MensajeChat(usuarioId, texto, mio)
-        mensajes = mensajes + nuevo
+        val actualizados = mensajes + nuevo
+        mensajes = actualizados
 
-        val contenido = mensajes
-            .filter { it.usuarioId == usuarioId }
-            .joinToString("\n") {
-                (if (it.enviadoPorMi) "yo" else "otro") + "|" + it.texto
-            }
+        val delUsuario = actualizados.filter { it.usuarioId == usuarioId }
+        val serializable = delUsuario.map {
+            listOf(if (it.enviadoPorMi) "yo" else "otro", it.texto)
+        }
 
         preferencias.edit()
-            .putString("chat_$usuarioId", contenido)
+            .putString("chat_$usuarioId", gson.toJson(serializable))
             .apply()
     }
 
@@ -143,10 +140,7 @@ fun MygosApp(
                     if (correo.isBlank() || contrasena.isBlank()) {
                         mensajeValidacion = "Completa todos los campos."
                     } else {
-                        usuarioViewModel.iniciarSesion(
-                            correo.trim(),
-                            contrasena
-                        )
+                        usuarioViewModel.iniciarSesion(correo.trim(), contrasena)
                     }
                 },
                 {
@@ -171,10 +165,7 @@ fun MygosApp(
                         contrasena.isBlank()
                     ) {
                         mensajeValidacion = "Completa todos los campos."
-                    } else if (
-                        !correo.contains("@") ||
-                        !correo.contains(".")
-                    ) {
+                    } else if (!correo.contains("@") || !correo.contains(".")) {
                         mensajeValidacion = "Ingresa un correo válido."
                     } else if (contrasena.length < 6) {
                         mensajeValidacion =
@@ -187,21 +178,13 @@ fun MygosApp(
                         )
                     }
                 },
-                {
-                    pantalla = "login"
-                }
+                { pantalla = "login" }
             )
 
             "inicio" -> PantallaInicio(
-                onVerEventos = {
-                    pantalla = "eventos"
-                },
-                onCrearEvento = {
-                    pantalla = "crear"
-                },
-                onVerMatches = {
-                    pantalla = "matches"
-                },
+                onVerEventos = { pantalla = "eventos" },
+                onCrearEvento = { pantalla = "crear" },
+                onVerMatches = { pantalla = "matches" },
                 onCerrarSesion = {
                     usuarioViewModel.cerrarSesion()
                     pantalla = "login"
@@ -212,15 +195,9 @@ fun MygosApp(
 
             "eventos" -> PantallaEventos(
                 eventos = eventos,
-                onVolver = {
-                    pantalla = "inicio"
-                },
-                onCrear = {
-                    pantalla = "crear"
-                },
-                onEliminar = {
-                    eventoViewModel.eliminarEvento(it)
-                },
+                onVolver = { pantalla = "inicio" },
+                onCrear = { pantalla = "crear" },
+                onEliminar = { eventoViewModel.eliminarEvento(it) },
                 onSeleccionar = {
                     eventoSeleccionado = it
                     pantalla = "participantes"
@@ -231,24 +208,17 @@ fun MygosApp(
                 PantallaPersonasInteresadas(
                     evento = evento,
                     usuarios = usuariosDemo.filter {
-                        it.deporte.equals(
-                            evento.deporte,
-                            ignoreCase = true
-                        )
+                        it.deporte.equals(evento.deporte, ignoreCase = true)
                     },
                     usuariosConInteres = usuariosConInteres,
-                    onVolver = {
-                        pantalla = "eventos"
-                    },
+                    onVolver = { pantalla = "eventos" },
                     onInteres = { usuario ->
                         guardarMatches(usuariosConInteres + usuario.id)
-
                         val mensajeMatch = if (usuario.interesadoEnMi) {
                             "¡Tienen un Match! Ahora puedes conversar con ${usuario.nombre}."
                         } else {
                             "Mostraste interés en ${usuario.nombre}."
                         }
-
                         usuarioViewModel.registrarInscripcionXano(
                             usuarioIdXano = usuarioIdXano,
                             eventoIdXano = evento.idXano
@@ -260,12 +230,8 @@ fun MygosApp(
             }
 
             "matches" -> PantallaMatches(
-                matches = usuariosDemo.filter {
-                    it.id in usuariosConInteres
-                },
-                onVolver = {
-                    pantalla = "inicio"
-                },
+                matches = usuariosDemo.filter { it.id in usuariosConInteres },
+                onVolver = { pantalla = "inicio" },
                 onAbrirChat = {
                     usuarioChat = it
                     pantalla = "chat"
@@ -275,51 +241,26 @@ fun MygosApp(
             "chat" -> usuarioChat?.let { usuario ->
                 PantallaChat(
                     usuario = usuario,
-                    mensajes = mensajes.filter {
-                        it.usuarioId == usuario.id
-                    },
+                    mensajes = mensajes.filter { it.usuarioId == usuario.id },
                     texto = textoMensaje,
-                    onTextoChange = {
-                        textoMensaje = it
-                    },
+                    onTextoChange = { textoMensaje = it },
                     onEnviar = {
                         if (textoMensaje.isNotBlank()) {
-                            guardarMensaje(
-                                usuario.id,
-                                textoMensaje.trim(),
-                                true
-                            )
-
+                            guardarMensaje(usuario.id, textoMensaje.trim(), true)
                             textoMensaje = ""
                         }
                     },
-                    onVolver = {
-                        pantalla = "matches"
-                    }
+                    onVolver = { pantalla = "matches" }
                 )
             }
 
             "crear" -> PantallaCrearEvento(
-                onVolver = {
-                    pantalla = "eventos"
-                },
-                onGuardar = { nombreEvento,
-                              deporte,
-                              fecha,
-                              lugar,
-                              maximo ->
-
+                onVolver = { pantalla = "eventos" },
+                onGuardar = { nombreEvento, deporte, fecha, lugar, maximo ->
                     eventoViewModel.agregarEvento(
-                        nombreEvento,
-                        deporte,
-                        fecha,
-                        lugar,
-                        maximo,
-                        usuarioIdXano
+                        nombreEvento, deporte, fecha, lugar, maximo, usuarioIdXano
                     )
-
                     pantalla = "eventos"
-                    mensajeValidacion = "Actividad enviada para su creación."
                 }
             )
         }
@@ -331,22 +272,15 @@ fun MygosApp(
                     usuarioViewModel.cerrarMensaje()
                     eventoViewModel.cerrarMensajeApi()
                 },
-                title = {
-                    Text("Mygos Sport")
-                },
-                text = {
-                    Text(mensajeValidacion)
-                },
+                title = { Text("Mygos Sport") },
+                text = { Text(mensajeValidacion) },
                 confirmButton = {
                     TextButton(
                         onClick = {
                             mensajeValidacion = ""
                             usuarioViewModel.cerrarMensaje()
                             eventoViewModel.cerrarMensajeApi()
-
-                            if (mensaje == "Registro exitoso.") {
-                                pantalla = "login"
-                            }
+                            if (mensaje == "Registro exitoso.") pantalla = "login"
                         }
                     ) {
                         Text("Aceptar", color = Verde)

@@ -1,20 +1,23 @@
-
 package com.example.mygossport.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.mygossport.NotificacionHelper
 import com.example.mygossport.data.EventoEntity
 import com.example.mygossport.data.remote.CrearEventoRequest
 import com.example.mygossport.repository.EventoRepository
+import com.google.gson.JsonElement
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 class EventoViewModel(
-    private val repository: EventoRepository
+    private val repository: EventoRepository,
+    private val context: Context?
 ) : ViewModel() {
 
     val eventos = repository.obtenerEventos().stateIn(
@@ -30,50 +33,33 @@ class EventoViewModel(
         cargarActividadesDeEjemplo()
     }
 
+    private fun extraerId(body: JsonElement?): Int {
+        if (body == null || !body.isJsonObject) return 0
+        val obj = body.asJsonObject
+        for (clave in listOf("id", "ID", "id_xano")) {
+            val v = obj.get(clave)
+            if (v != null && v.isJsonPrimitive && v.asJsonPrimitive.isNumber) {
+                return v.asInt
+            }
+        }
+        val result = obj.get("result")
+        if (result != null && result.isJsonObject) {
+            val v = result.asJsonObject.get("id")
+            if (v != null && v.isJsonPrimitive && v.asJsonPrimitive.isNumber) {
+                return v.asInt
+            }
+        }
+        return 0
+    }
+
     private suspend fun cargarActividadesDeEjemplo() {
         val actividades = listOf(
-            EventoEntity(
-                nombre = "Fútbol 7 recreativo",
-                deporte = "Fútbol",
-                fecha = "Sábado 16:00",
-                lugar = "Cancha deportiva",
-                maxParticipantes = 14
-            ),
-            EventoEntity(
-                nombre = "Fútbol amistoso",
-                deporte = "Fútbol",
-                fecha = "Domingo 11:00",
-                lugar = "Complejo deportivo",
-                maxParticipantes = 14
-            ),
-            EventoEntity(
-                nombre = "Básquetbol mixto",
-                deporte = "Básquetbol",
-                fecha = "Sábado 17:00",
-                lugar = "Gimnasio municipal",
-                maxParticipantes = 10
-            ),
-            EventoEntity(
-                nombre = "Entrenamiento grupal",
-                deporte = "Básquetbol",
-                fecha = "Domingo 10:00",
-                lugar = "Cancha techada",
-                maxParticipantes = 12
-            ),
-            EventoEntity(
-                nombre = "Vóleibol mixto",
-                deporte = "Vóleibol",
-                fecha = "Sábado 15:00",
-                lugar = "Centro deportivo",
-                maxParticipantes = 12
-            ),
-            EventoEntity(
-                nombre = "Encuentro recreativo",
-                deporte = "Vóleibol",
-                fecha = "Domingo 16:00",
-                lugar = "Gimnasio municipal",
-                maxParticipantes = 10
-            )
+            EventoEntity(nombre = "Fútbol 7 recreativo", deporte = "Fútbol", fecha = "Sábado 16:00", lugar = "Cancha deportiva", maxParticipantes = 14),
+            EventoEntity(nombre = "Fútbol amistoso", deporte = "Fútbol", fecha = "Domingo 11:00", lugar = "Complejo deportivo", maxParticipantes = 14),
+            EventoEntity(nombre = "Básquetbol mixto", deporte = "Básquetbol", fecha = "Sábado 17:00", lugar = "Gimnasio municipal", maxParticipantes = 10),
+            EventoEntity(nombre = "Entrenamiento grupal", deporte = "Básquetbol", fecha = "Domingo 10:00", lugar = "Cancha techada", maxParticipantes = 12),
+            EventoEntity(nombre = "Vóleibol mixto", deporte = "Vóleibol", fecha = "Sábado 15:00", lugar = "Centro deportivo", maxParticipantes = 12),
+            EventoEntity(nombre = "Encuentro recreativo", deporte = "Vóleibol", fecha = "Domingo 16:00", lugar = "Gimnasio municipal", maxParticipantes = 10)
         )
 
         actividades.forEach { actividad ->
@@ -122,20 +108,11 @@ class EventoViewModel(
                         )
 
                         if (respuesta.isSuccessful) {
-                            var nuevoId = respuesta.body()
-                                ?.asJsonObject
-                                ?.get("id")
-                                ?.asInt ?: 0
-
+                            var nuevoId = extraerId(respuesta.body())
                             if (nuevoId <= 0) {
-                                val eventosActualizados =
-                                    repository.obtenerEventosXano()
-
+                                val eventosActualizados = repository.obtenerEventosXano()
                                 nuevoId = eventosActualizados.firstOrNull {
-                                    it.nombre.equals(
-                                        eventoLocal.nombre,
-                                        ignoreCase = true
-                                    )
+                                    it.nombre.equals(eventoLocal.nombre, ignoreCase = true)
                                 }?.id ?: 0
                             }
 
@@ -144,24 +121,12 @@ class EventoViewModel(
                                     nombre = eventoLocal.nombre,
                                     idXano = nuevoId
                                 )
-                            } else {
-                                _mensajeApi.value =
-                                    "No se pudo obtener el identificador de ${eventoLocal.nombre}."
                             }
-                        } else {
-                            _mensajeApi.value =
-                                "No se pudo sincronizar ${eventoLocal.nombre}. Código: ${respuesta.code()}"
                         }
                     }
                 }
-
-                if (_mensajeApi.value.isBlank()) {
-                    _mensajeApi.value =
-                        "Las actividades se sincronizaron correctamente con Xano."
-                }
             } catch (e: Exception) {
-                _mensajeApi.value =
-                    "No se pudieron sincronizar las actividades con Xano."
+                _mensajeApi.value = "No se pudieron sincronizar las actividades con Xano."
             }
         }
     }
@@ -177,8 +142,7 @@ class EventoViewModel(
         viewModelScope.launch {
             try {
                 if (usuarioIdXano == null || usuarioIdXano <= 0) {
-                    _mensajeApi.value =
-                        "No se encontró el usuario para crear el evento."
+                    _mensajeApi.value = "No se encontró el usuario para crear el evento."
                     return@launch
                 }
 
@@ -195,15 +159,10 @@ class EventoViewModel(
                 )
 
                 if (respuesta.isSuccessful) {
-                    var idXano = respuesta.body()
-                        ?.asJsonObject
-                        ?.get("id")
-                        ?.asInt ?: 0
+                    var idXano = extraerId(respuesta.body())
 
                     if (idXano <= 0) {
-                        val eventosActualizados =
-                            repository.obtenerEventosXano()
-
+                        val eventosActualizados = repository.obtenerEventosXano()
                         idXano = eventosActualizados.firstOrNull {
                             it.nombre.equals(nombre, ignoreCase = true)
                         }?.id ?: 0
@@ -220,15 +179,17 @@ class EventoViewModel(
                         )
                     )
 
-                    _mensajeApi.value =
-                        "Actividad creada correctamente en Xano."
+                    _mensajeApi.value = "Actividad creada correctamente en Xano."
+
+                    context?.let {
+                        NotificacionHelper.mostrarNotificacionEventoCreado(it, nombre)
+                    }
+
                 } else {
-                    _mensajeApi.value =
-                        "No se pudo crear la actividad. Código: ${respuesta.code()}"
+                    _mensajeApi.value = "No se pudo crear la actividad. Código: ${respuesta.code()}"
                 }
             } catch (e: Exception) {
-                _mensajeApi.value =
-                    "Error al conectar con Xano: ${e.message}"
+                _mensajeApi.value = "Error al conectar con Xano: ${e.message}"
             }
         }
     }
@@ -245,15 +206,14 @@ class EventoViewModel(
 }
 
 class EventoViewModelFactory(
-    private val repository: EventoRepository
+    private val repository: EventoRepository,
+    private val context: Context?
 ) : ViewModelProvider.Factory {
-
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(EventoViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return EventoViewModel(repository) as T
+            return EventoViewModel(repository, context) as T
         }
-
         throw IllegalArgumentException("ViewModel desconocido")
     }
 }
